@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kantatiet 63 ja 86</title>
+<meta name="description" content="Kantateiden 63 ja 86 liikennemäärät tieosittain interaktiivisella kartalla. Lähde: Väyläviraston avoin data.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="leaflet.css">
+<style>
+/* VOICE: asiallinen edunvalvontasivu, tiivis ja lähteistetty
+   IDEA: tienviitta ja tierekisterin liikennemääräkartta
+   PICTURE: Leaflet-kartta, jossa todellinen tiegeometria väritetty KVL:n mukaan
+   COLOUR and TYPE: asfaltinharmaa, kantatien keltainen kilpi, Barlow Condensed + Barlow
+   LAYOUT: otsikkonauha ja avainluvut, kartta + tietopaneeli, perustiedot, tieosataulukko */
+:root{color-scheme:light dark;
+ --bg:light-dark(#f4f4f1,#15171a);--ink:light-dark(#16181b,#ecedee);--mut:light-dark(#5b6068,#a3a8b0);
+ --card:light-dark(#fff,#1e2125);--line:light-dark(#d9dbd8,#33373d);
+ --asph:#23262b;--sign:#ffd200}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;line-height:1.05;margin:0;text-wrap:balance}
+h2{font-size:32px;margin-bottom:12px}
+a{color:inherit}
+.band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.top{background:var(--asph);color:#f2f2f2}
+.title{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.shield{display:inline-grid;place-items:center;background:var(--sign);color:#111;font:700 38px/1 "Barlow Condensed",sans-serif;min-width:68px;height:54px;padding:0 10px;border:3px solid #111;border-radius:8px;box-shadow:0 0 0 3px var(--sign)}
+h1{font-size:clamp(32px,5vw,50px);flex:1 1 360px}
+.lede{max-width:70ch;color:#c9ccd1;margin:16px 0 0;font-size:17px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:1px;background:#3a3e45;margin-top:26px;border-radius:6px;overflow:hidden}
+.kpi{background:var(--asph);padding:14px 18px}
+.kpi b{display:block;font:700 clamp(28px,3.4vw,38px)/1.05 "Barlow Condensed",sans-serif;color:var(--sign);white-space:nowrap}
+.kpi span{font-size:14px;color:#b9bdc3}
+.mapgrid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:clamp(18px,3vw,32px);align-items:start}
+.toggle{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+button{font:600 16px Barlow,sans-serif;min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--asph);color:#fff;border-color:var(--asph)}
+button:focus-visible{outline:3px solid var(--sign);outline-offset:2px}
+#map{height:min(78vh,720px);min-height:460px;border-radius:8px;border:1px solid var(--line);background:light-dark(#e8eae6,#2a2d31)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;color:var(--mut);margin-top:10px}
+.legend i{display:inline-block;width:26px;height:7px;border-radius:3px;margin-right:6px;vertical-align:middle}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:22px;position:sticky;top:16px}
+.panel .road{font:700 15px "Barlow Condensed",sans-serif;background:var(--sign);color:#111;padding:2px 8px;border-radius:4px;display:inline-block;margin-bottom:8px}
+.big{font:700 clamp(40px,6vw,54px)/1 "Barlow Condensed",sans-serif;margin:10px 0 2px;white-space:nowrap}
+.panel dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:16px 0 0;font-size:15px}
+.panel dt{color:var(--mut)}.panel dd{margin:0;font-variant-numeric:tabular-nums}
+.note{font-size:14px;color:var(--mut);margin:12px 0 0}
+.info{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:clamp(20px,3vw,40px)}
+.info p{margin:0 0 12px;max-width:68ch}
+table{width:100%;border-collapse:collapse;font-size:15px;background:var(--card)}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line)}
+th{font-weight:600;color:var(--mut)}td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+tr.sel td{background:light-dark(#fff6c7,#3a3520)}
+tbody tr{cursor:pointer}
+details summary{cursor:pointer;font:700 24px "Barlow Condensed",sans-serif;min-height:44px;display:flex;align-items:center}
+.scroll{overflow-x:auto}
+.lbl{font:600 13px Barlow,sans-serif;color:#16181b;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff;white-space:nowrap}
+.lbl.main{font-size:15px;font-weight:700}
+footer{background:var(--asph);color:#b9bdc3;font-size:14px}
+footer p{margin:0 0 6px}
+@media(max-width:860px){.mapgrid{grid-template-columns:minmax(0,1fr)}.panel{position:static}#map{height:62vh}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 8px}}
+</style>
+</head>
+<body>
+<header class="band top">
+ <div class="wrap">
+  <div class="title"><span class="shield">63</span><span class="shield">86</span>
+   <h1>Kauhava–Ylivieska–Liminka: kantateiden liikennemäärät tieosittain</h1></div>
+  <p class="lede">Kantatiet 63 ja 86 yhdistävät valtatien 19 Kauhavalla ja valtatien 8 Limingassa. Yhteys on Seinäjoen ja Oulun välinen vaihtoehtoinen pääreitti ja elinkeinoelämän kuljetusten tärkeä yhteys kolmen maakunnan läpi.</p>
+  <div class="kpis">
+   <div class="kpi"><b>282 km</b><span>kt 63 noin 159 km, kt 86 noin 123 km</span></div>
+   <div class="kpi"><b>2 400 / 3 200</b><span>keskimääräinen KVL, kt 63 / kt 86, ajon./vrk</span></div>
+   <div class="kpi"><b>7 670</b><span>vilkkain tieosa, kt 63 Kaustisella</span></div>
+   <div class="kpi"><b>11 % / 9 %</b><span>raskaan liikenteen osuus, kt 63 / kt 86</span></div>
+  </div>
+ </div>
+</header>
+
+<main>
+<section class="band" aria-labelledby="kh">
+ <div class="wrap mapgrid">
+  <div>
+   <h2 id="kh">Liikennemääräkartta</h2>
+   <div class="toggle" role="group" aria-label="Kartan näkymä">
+    <button id="bK" aria-pressed="true">KVL, ajon./vrk</button>
+    <button id="bR" aria-pressed="false">Raskas liikenne, ajon./vrk</button>
+   </div>
+   <div id="map" role="region" aria-label="Kartta kantateistä 63 ja 86. Tieosat on väritetty liikennemäärän mukaan. Samat tiedot ovat taulukossa sivun alaosassa."></div>
+   <div class="legend" id="leg"></div>
+   <p class="note" id="tilenote" hidden>Taustakartta ei latautunut tässä näkymässä. Tiet ja paikkakunnat näkyvät silti oikeilla paikoillaan.</p>
+  </div>
+  <aside class="panel" id="panel" aria-live="polite"></aside>
+ </div>
+</section>
+
+<section class="band" style="padding-top:0">
+ <div class="wrap info">
+  <div>
+   <h2>Kantatie 63</h2>
+   <p>Kauhava–Evijärvi–Kaustinen–Toholampi–Sievi–Ylivieska. Väyläviraston luokittelussa muu päätie. Tie on parannettu päätieverkon palvelutasolle lukuun ottamatta Ina–Kaustinen-osuutta (14 km), joka on kapea, mutkainen ja mäkinen ja kulkee useiden kylien läpi.</p>
+   <p>Ina–Kaustinen-osuudelle on laadittu pääsuuntaselvitys (Etelä-Pohjanmaan ELY-keskus, 2021). Kaustisen litiumtuotanto lisää raskasta liikennettä kaivosalueen ja kuntakeskuksen välillä.</p>
+  </div>
+  <div>
+   <h2>Kantatie 86</h2>
+   <p>Ylivieskan kautta Oulaisiin, Vihantiin, Ruukkiin ja Liminkaan, jossa tie liittyy valtatiehen 8. Tie kulkee Ylivieskan ja Oulaisten keskustojen läpi, ja vilkkaimmat tieosat ovat kaupunkien kohdalla.</p>
+   <p>Maakuntien kärkihankelistalla on kantateiden 63 ja 86 nosto valtatieksi sekä Kaustinen–Toholampi-yhteyden parantaminen.</p>
+  </div>
+ </div>
+</section>
+
+<section class="band" style="padding-top:0">
+ <div class="wrap">
+  <details>
+   <summary>Kaikki tieosat taulukkona (44)</summary>
+   <div class="scroll">
+    <table>
+     <thead><tr><th>Tie</th><th>Tieosoite</th><th class="n">KVL</th><th class="n">Raskas</th><th class="n">Yhdistelmä</th><th class="n">KKVL</th><th class="n">Laskettu</th></tr></thead>
+     <tbody id="tb"></tbody>
+    </table>
+   </div>
+  </details>
+ </div>
+</section>
+</main>
+
+<footer class="band"><div class="wrap">
+ <p>Liikennemäärät: Väylävirasto, tiestötiedot / liikennemäärät, avoin rajapinta avoinapi.vaylapilvi.fi, haettu 1.12.2026 (CC BY 4.0). Laskentavuosi vaihtelee tieosittain 2017–2025. Geometria yleistetty noin 60 metrin tarkkuuteen.</p>
+ <p>Taustakartta © OpenStreetMapin tekijät. KVL = keskimääräinen vuorokausiliikenne, KKVL = kesän keskimääräinen vuorokausiliikenne.</p>
+</div></footer>
+
+<script src="leaflet.js"></script>
+<script src="data.js"></script>
+<script>
+{
+const R=window.KVL_DATA;
+const dec=s=>{let i=0,la=0,lo=0,o=[];while(i<s.length){for(const k of [0,1]){let b,sh=0,r=0;do{b=s.charCodeAt(i++)-63;r|=(b&31)<<sh;sh+=5}while(b>=32);const d=r&1?~(r>>1):r>>1;if(k==0)la+=d;else lo+=d}o.push([la/1e4,lo/1e4])}return o};
+const fmt=n=>n==null?'–':n.toLocaleString('fi-FI');
+const S=R.map((r,i)=>({i,t:r[0],ao:r[1],ae:r[2],lo:r[3],le:r[4],kvl:r[5],ras:r[6],yhd:r[7],v:r[8],kkvl:r[9],geo:r[10].map(dec)}));
+const addr=s=>`${s.t}/${s.ao}/${s.ae}–${s.lo}/${s.le}`;
+const SC={k:[[2000,'#9fd3a6','alle 2 000'],[3000,'#f2c94c','2 000–2 999'],[4500,'#f08a3c','3 000–4 499'],[6000,'#d0412f','4 500–5 999'],[1e9,'#7a1424','6 000 tai yli']],
+ r:[[200,'#9fd3a6','alle 200'],[300,'#f2c94c','200–299'],[400,'#f08a3c','300–399'],[1e9,'#b8292f','400 tai yli']]};
+let mode='k',sel=S.reduce((a,b)=>b.kvl>a.kvl?b:a).i;
+const val=s=>mode=='k'?s.kvl:s.ras;
+const col=s=>SC[mode].find(c=>val(s)<c[0])[1];
+const wt=s=>mode=='k'?3+s.kvl/1100:3+s.ras/70;
+
+const map=L.map('map',{scrollWheelZoom:false,zoomSnap:.25});
+const tl=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'© OpenStreetMap'}).addTo(map);
+let tErr=0;tl.on('tileerror',()=>{if(++tErr==3)document.getElementById('tilenote').hidden=false});
+const layers=S.map(s=>{
+ const casing=L.polyline(s.geo,{color:'#111',weight:wt(s)+3,opacity:.55,interactive:false}).addTo(map);
+ const line=L.polyline(s.geo,{color:col(s),weight:wt(s),opacity:1,lineCap:'round'}).addTo(map);
+ const hit=L.polyline(s.geo,{color:'#000',weight:20,opacity:0}).addTo(map);
+ hit.bindTooltip(()=>`kt ${s.t}: ${mode=='k'?'KVL '+fmt(s.kvl):'raskas '+fmt(s.ras)} ajon./vrk`,{sticky:true});
+ hit.on('click',()=>select(s.i,false));
+ return{casing,line};
+});
+const all=L.featureGroup(layers.map(l=>l.line));
+map.fitBounds(all.getBounds(),{paddingTopLeft:[20,30],paddingBottomRight:[80,20]});
+const towns=[['Kauhava',63.101,23.064,1],['Evijärvi',63.366,23.476],['Kaustinen',63.548,23.697],['Toholampi',63.773,24.250],['Sievi',63.907,24.516],['Ylivieska',64.072,24.535,1],['Oulainen',64.266,24.822],['Vihanti',64.487,24.993],['Ruukki',64.665,25.100],['Liminka',64.809,25.415,1]];
+towns.forEach(([n,a,o,m])=>L.marker([a,o],{icon:L.divIcon({className:'',html:`<span class="lbl${m?' main':''}">${n}</span>`,iconAnchor:[-8,8]}),interactive:false,keyboard:false}).addTo(map));
+towns.forEach(([n,a,o,m])=>L.circleMarker([a,o],{radius:m?5:3.5,color:'#111',weight:1.5,fillColor:'#fff',fillOpacity:1,interactive:false}).addTo(map));
+
+const panel=document.getElementById('panel'),leg=document.getElementById('leg'),tb=document.getElementById('tb');
+function restyle(){S.forEach((s,i)=>{const w=wt(s);layers[i].line.setStyle({color:col(s),weight:s.i==sel?w+2:w});layers[i].casing.setStyle({weight:(s.i==sel?w+2:w)+3,color:s.i==sel?'#ffd200':'#111',opacity:s.i==sel?1:.55})});
+ leg.innerHTML=SC[mode].map(c=>`<span><i style="background:${c[1]}"></i>${c[2]}</span>`).join('')+'<span>ajon./vrk, viivan paksuus kertoo määrän</span>'}
+function select(i,fly){sel=i;const s=S[i];restyle();
+ panel.innerHTML=`<span class="road">kt ${s.t}</span><div style="color:var(--mut);font-size:15px">Tieosoite ${addr(s)}</div>
+ <div class="big">${fmt(mode=='k'?s.kvl:s.ras)}</div><div style="color:var(--mut)">${mode=='k'?'ajoneuvoa vuorokaudessa (KVL)':'raskasta ajoneuvoa vuorokaudessa'}</div>
+ <dl><dt>KVL</dt><dd>${fmt(s.kvl)} ajon./vrk</dd><dt>Raskas</dt><dd>${fmt(s.ras)} (${(s.ras/s.kvl*100).toLocaleString('fi-FI',{maximumFractionDigits:1})} %)</dd><dt>Yhdistelmät</dt><dd>${fmt(s.yhd)}</dd><dt>Kesä (KKVL)</dt><dd>${fmt(s.kkvl)}</dd><dt>Laskentavuosi</dt><dd>${s.v}</dd></dl>
+ <p class="note">Valitse tieosa kartalta tai taulukosta. Lähde: Väyläviraston avoin data.</p>`;
+ [...tb.rows].forEach(r=>r.classList.toggle('sel',+r.dataset.i==i));
+ if(fly)map.fitBounds(L.featureGroup([layers[i].line]).getBounds(),{maxZoom:11,padding:[40,40]});
+}
+tb.innerHTML=S.map(s=>`<tr data-i="${s.i}" tabindex="0"><td>kt ${s.t}</td><td>${addr(s)}</td><td class="n">${fmt(s.kvl)}</td><td class="n">${fmt(s.ras)}</td><td class="n">${fmt(s.yhd)}</td><td class="n">${fmt(s.kkvl)}</td><td class="n">${s.v}</td></tr>`).join('');
+tb.addEventListener('click',e=>{const r=e.target.closest('tr');if(r){select(+r.dataset.i,true);document.getElementById('map').scrollIntoView({behavior:'smooth',block:'center'})}});
+tb.addEventListener('keydown',e=>{const r=e.target.closest('tr');if(r&&(e.key=='Enter'||e.key==' ')){e.preventDefault();select(+r.dataset.i,true)}});
+const bK=document.getElementById('bK'),bR=document.getElementById('bR');
+const setMode=m=>{mode=m;bK.setAttribute('aria-pressed',m=='k');bR.setAttribute('aria-pressed',m=='r');select(sel,false)};
+bK.onclick=()=>setMode('k');bR.onclick=()=>setMode('r');
+select(sel,false);
+}
+</script>
+</body>
+</html>

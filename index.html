@@ -4,24 +4,24 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kantatiet 63 ja 86</title>
-<meta name="description" content="Kantateiden 63 ja 86 liikennemäärät tieosittain interaktiivisella kartalla. Lähde: Väyläviraston avoin data.">
+<meta name="description" content="Kantateiden 63 ja 86 liikennemäärät ja liikennesimulaatio tieosittain. Lähde: Väyläviraston avoin data.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="leaflet.css">
 <style>
 /* VOICE: asiallinen edunvalvontasivu, tiivis ja lähteistetty
-   IDEA: tienviitta ja tierekisterin liikennemääräkartta
-   PICTURE: Leaflet-kartta, jossa todellinen tiegeometria väritetty KVL:n mukaan
+   IDEA: tienviitta ja tierekisterin liikennemääräkartta, jossa liikenne liikkuu
+   PICTURE: Leaflet-kartta, todellinen tiegeometria ja autot pisteinä tieosan KVL:n mukaan
    COLOUR and TYPE: asfaltinharmaa, kantatien keltainen kilpi, Barlow Condensed + Barlow
-   LAYOUT: otsikkonauha ja avainluvut, kartta + tietopaneeli, perustiedot, tieosataulukko */
+   LAYOUT: otsikkonauha ja avainluvut, simulaatio (kartta + ohjauspaneeli), perustiedot, tieosataulukko */
 :root{color-scheme:light dark;
  --bg:light-dark(#f4f4f1,#15171a);--ink:light-dark(#16181b,#ecedee);--mut:light-dark(#5b6068,#a3a8b0);
  --card:light-dark(#fff,#1e2125);--line:light-dark(#d9dbd8,#33373d);
- --asph:#23262b;--sign:#ffd200}
+ --asph:#23262b;--sign:#ffd200;--truck:#ff7a00}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
-h1,h2{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;line-height:1.05;margin:0;text-wrap:balance}
+h1,h2,h3{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;line-height:1.05;margin:0;text-wrap:balance}
 h2{font-size:32px;margin-bottom:12px}
 a{color:inherit}
 .band{padding:clamp(28px,4vw,56px) max(5vw,16px)}
@@ -35,42 +35,57 @@ h1{font-size:clamp(32px,5vw,50px);flex:1 1 360px}
 .kpi{background:var(--asph);padding:14px 18px}
 .kpi b{display:block;font:700 clamp(28px,3.4vw,38px)/1.05 "Barlow Condensed",sans-serif;color:var(--sign);white-space:nowrap}
 .kpi span{font-size:14px;color:#b9bdc3}
-.mapgrid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:clamp(18px,3vw,32px);align-items:start}
-.toggle{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
-button{font:600 16px Barlow,sans-serif;min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
-button[aria-pressed=true]{background:var(--asph);color:#fff;border-color:var(--asph)}
-button:focus-visible{outline:3px solid var(--sign);outline-offset:2px}
-#map{height:min(78vh,720px);min-height:460px;border-radius:8px;border:1px solid var(--line);background:light-dark(#e8eae6,#2a2d31)}
+.sim{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:clamp(18px,3vw,32px);align-items:start}
+.mapwrap{position:relative}
+#map{height:min(80vh,740px);min-height:480px;border-radius:8px;border:1px solid var(--line);background:#2a2d31}
+#cars{position:absolute;inset:0;pointer-events:none;z-index:450}
+.badge{position:absolute;top:12px;right:12px;z-index:800;background:var(--asph);color:var(--sign);font:700 34px/1 "Barlow Condensed",sans-serif;padding:8px 14px;border-radius:6px;pointer-events:none}
 .legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;color:var(--mut);margin-top:10px}
 .legend i{display:inline-block;width:26px;height:7px;border-radius:3px;margin-right:6px;vertical-align:middle}
-.panel{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:22px;position:sticky;top:16px}
-.panel .road{font:700 15px "Barlow Condensed",sans-serif;background:var(--sign);color:#111;padding:2px 8px;border-radius:4px;display:inline-block;margin-bottom:8px}
-.big{font:700 clamp(40px,6vw,54px)/1 "Barlow Condensed",sans-serif;margin:10px 0 2px;white-space:nowrap}
-.panel dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:16px 0 0;font-size:15px}
-.panel dt{color:var(--mut)}.panel dd{margin:0;font-variant-numeric:tabular-nums}
-.note{font-size:14px;color:var(--mut);margin:12px 0 0}
+.legend .dot{width:10px;height:10px;border-radius:50%;border:1.5px solid #111}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:20px;position:sticky;top:16px;display:grid;gap:16px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button,select{font:600 16px Barlow,sans-serif;min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--asph);color:#fff;border-color:var(--asph)}
+#play{background:var(--asph);color:#fff;border-color:var(--asph);min-width:120px}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--sign);outline-offset:2px}
+label.f{display:grid;gap:4px;font-size:15px}
+label.f span{display:flex;justify-content:space-between;gap:8px}
+label.f b{font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;min-height:32px;accent-color:#23262b}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.stat{background:var(--card);padding:10px 12px}
+.stat b{display:block;font:700 26px/1.1 "Barlow Condensed",sans-serif;white-space:nowrap;font-variant-numeric:tabular-nums}
+.stat span{font-size:13px;color:var(--mut)}
+.sel{border-top:1px solid var(--line);padding-top:14px}
+.sel .road{font:700 15px "Barlow Condensed",sans-serif;background:var(--sign);color:#111;padding:2px 8px;border-radius:4px;display:inline-block;margin-right:8px}
+.sel .big{font:700 44px/1 "Barlow Condensed",sans-serif;margin:8px 0 2px;white-space:nowrap}
+.sel dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:10px 0 0;font-size:15px}
+.sel dt{color:var(--mut)}.sel dd{margin:0;font-variant-numeric:tabular-nums}
+.note{font-size:14px;color:var(--mut);margin:0}
 .info{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:clamp(20px,3vw,40px)}
 .info p{margin:0 0 12px;max-width:68ch}
 table{width:100%;border-collapse:collapse;font-size:15px;background:var(--card)}
 th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line)}
 th{font-weight:600;color:var(--mut)}td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
-tr.sel td{background:light-dark(#fff6c7,#3a3520)}
+tr.on td{background:light-dark(#fff6c7,#3a3520)}
 tbody tr{cursor:pointer}
 details summary{cursor:pointer;font:700 24px "Barlow Condensed",sans-serif;min-height:44px;display:flex;align-items:center}
 .scroll{overflow-x:auto}
 .lbl{font:600 13px Barlow,sans-serif;color:#16181b;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff;white-space:nowrap}
 .lbl.main{font-size:15px;font-weight:700}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 footer{background:var(--asph);color:#b9bdc3;font-size:14px}
 footer p{margin:0 0 6px}
-@media(max-width:860px){.mapgrid{grid-template-columns:minmax(0,1fr)}.panel{position:static}#map{height:62vh}}
-@media(max-width:600px){table{font-size:13px}th,td{padding:6px 8px}}
+@media(max-width:860px){.sim{grid-template-columns:minmax(0,1fr)}.panel{position:static}#map{height:62vh;min-height:420px}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 8px}.badge{font-size:26px}}
 </style>
 </head>
 <body>
 <header class="band top">
  <div class="wrap">
   <div class="title"><span class="shield">63</span><span class="shield">86</span>
-   <h1>Kauhava–Ylivieska–Liminka: kantateiden liikennemäärät tieosittain</h1></div>
+   <h1>Kauhava–Ylivieska–Liminka: kantateiden liikenne tieosittain</h1></div>
   <p class="lede">Kantatiet 63 ja 86 yhdistävät valtatien 19 Kauhavalla ja valtatien 8 Limingassa. Yhteys on Seinäjoen ja Oulun välinen vaihtoehtoinen pääreitti ja elinkeinoelämän kuljetusten tärkeä yhteys kolmen maakunnan läpi.</p>
   <div class="kpis">
    <div class="kpi"><b>282 km</b><span>kt 63 noin 159 km, kt 86 noin 123 km</span></div>
@@ -82,19 +97,40 @@ footer p{margin:0 0 6px}
 </header>
 
 <main>
-<section class="band" aria-labelledby="kh">
- <div class="wrap mapgrid">
-  <div>
-   <h2 id="kh">Liikennemääräkartta</h2>
-   <div class="toggle" role="group" aria-label="Kartan näkymä">
-    <button id="bK" aria-pressed="true">KVL, ajon./vrk</button>
-    <button id="bR" aria-pressed="false">Raskas liikenne, ajon./vrk</button>
+<section class="band" aria-labelledby="sh">
+ <div class="wrap">
+  <h2 id="sh">Liikennesimulaatio 2025–2045</h2>
+  <div class="sim">
+   <div>
+    <div class="mapwrap">
+     <div id="map" role="region" aria-label="Kartta ja liikennesimulaatio kantateillä 63 ja 86" aria-describedby="alt"></div>
+     <canvas id="cars" aria-hidden="true"></canvas>
+     <div class="badge" id="badge">2025</div>
+    </div>
+    <div class="legend" id="leg"></div>
+    <p class="sr" id="alt">Kartalla liikkuvat pisteet ovat ajoneuvoja. Pisteitä on tieosalla yhtä monta kuin siellä on keskimäärin ajoneuvoja samanaikaisesti. Samat luvut ovat tekstinä ohjauspaneelin tunnusluvuissa ja sivun alaosan taulukossa.</p>
    </div>
-   <div id="map" role="region" aria-label="Kartta kantateistä 63 ja 86. Tieosat on väritetty liikennemäärän mukaan. Samat tiedot ovat taulukossa sivun alaosassa."></div>
-   <div class="legend" id="leg"></div>
-   <p class="note" id="tilenote" hidden>Taustakartta ei latautunut tässä näkymässä. Tiet ja paikkakunnat näkyvät silti oikeilla paikoillaan.</p>
+   <aside class="panel" aria-label="Simulaation ohjaus">
+    <div class="row">
+     <button id="play" aria-pressed="false">▶ Toista</button>
+     <select id="speed" aria-label="Nopeus"><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option></select>
+     <button id="reset">Alkuun</button>
+    </div>
+    <label class="f"><span>Vuosi <b id="yv">2025</b></span><input type="range" id="year" min="2025" max="2045" step="1" value="2025" aria-valuetext="2025"></label>
+    <label class="f"><span>Liikenteen kasvu <b id="gv">0,9 % / v</b></span><input type="range" id="growth" min="0" max="2" step="0.1" value="0.9" aria-valuetext="0,9 prosenttia vuodessa"></label>
+    <div class="row" role="group" aria-label="Tieosien väritys">
+     <button id="bK" aria-pressed="true">Väri: KVL</button><button id="bR" aria-pressed="false">Väri: raskas</button>
+    </div>
+    <div class="stats" aria-live="polite">
+     <div class="stat"><b id="sVeh">–</b><span>ajoneuvoa tiellä keskimäärin samaan aikaan</span></div>
+     <div class="stat"><b id="sKm">–</b><span>ajoneuvokilometriä vuorokaudessa</span></div>
+     <div class="stat"><b id="sTr">–</b><span>raskaan liikenteen ajon.km / vrk</span></div>
+     <div class="stat"><b id="sMax">–</b><span>vilkkain tieosa, ajon./vrk</span></div>
+    </div>
+    <div class="sel" id="sel" aria-live="polite"></div>
+    <p class="note">Lähtötaso on Väyläviraston nykyinen KVL tieosittain. Oletuskasvu 0,9 % vuodessa vastaa Pohjois-Pohjanmaan vilkkaiden kantateiden ennustetta (+11,4 % vuosina 2018–2030). Kasvu on säädettävä oletus, ei Väylän ennuste.</p>
+   </aside>
   </div>
-  <aside class="panel" id="panel" aria-live="polite"></aside>
  </div>
 </section>
 
@@ -130,60 +166,119 @@ footer p{margin:0 0 6px}
 
 <footer class="band"><div class="wrap">
  <p>Liikennemäärät: Väylävirasto, tiestötiedot / liikennemäärät, avoin rajapinta avoinapi.vaylapilvi.fi, haettu 1.12.2026 (CC BY 4.0). Laskentavuosi vaihtelee tieosittain 2017–2025. Geometria yleistetty noin 60 metrin tarkkuuteen.</p>
- <p>Taustakartta © OpenStreetMapin tekijät. KVL = keskimääräinen vuorokausiliikenne, KKVL = kesän keskimääräinen vuorokausiliikenne.</p>
+ <p>Simulaatio on havainnollistus: pisteiden määrä = KVL × tieosan pituus / (24 h × 80 km/h). Kasvuoletus: Junnikankaan asemakaavan liikenneselvitys, Ylivieska 2022. Taustakartta © OpenStreetMapin tekijät.</p>
 </div></footer>
 
 <script src="leaflet.js"></script>
 <script src="data.js"></script>
 <script>
 {
-const R=window.KVL_DATA;
+const R=window.KVL_DATA, BASE=2025, V=80/3.6, SIM=150, YPS=0.5;
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const dec=s=>{let i=0,la=0,lo=0,o=[];while(i<s.length){for(const k of [0,1]){let b,sh=0,r=0;do{b=s.charCodeAt(i++)-63;r|=(b&31)<<sh;sh+=5}while(b>=32);const d=r&1?~(r>>1):r>>1;if(k==0)la+=d;else lo+=d}o.push([la/1e4,lo/1e4])}return o};
-const fmt=n=>n==null?'–':n.toLocaleString('fi-FI');
-const S=R.map((r,i)=>({i,t:r[0],ao:r[1],ae:r[2],lo:r[3],le:r[4],kvl:r[5],ras:r[6],yhd:r[7],v:r[8],kkvl:r[9],geo:r[10].map(dec)}));
-const addr=s=>`${s.t}/${s.ao}/${s.ae}–${s.lo}/${s.le}`;
+const hv=(a,b)=>{const r=Math.PI/180,dl=(b[0]-a[0])*r,dn=(b[1]-a[1])*r;const h=Math.sin(dl/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin(dn/2)**2;return 12742000*Math.asin(Math.sqrt(h))};
+const fmt=n=>n==null?'–':Math.round(n).toLocaleString('fi-FI');
+const pct=n=>n.toLocaleString('fi-FI',{maximumFractionDigits:1});
+
+// Tieosat ja niiden yhtenäinen linja ajosuunnassa
+const S=R.map((r,i)=>({i,t:r[0],ao:r[1],ae:r[2],lo:r[3],le:r[4],kvl:r[5],ras:r[6],yhd:r[7],v:r[8],kkvl:r[9],parts:r[10].map(dec)}));
+const chain=(parts,prev)=>{const rem=parts.map(p=>p.slice());let out=[],cur=prev;while(rem.length){let bi=0,br=false,bd=Infinity;if(cur)rem.forEach((p,k)=>{const d0=hv(cur,p[0]),d1=hv(cur,p[p.length-1]);if(d0<bd){bd=d0;bi=k;br=false}if(d1<bd){bd=d1;bi=k;br=true}});const p=rem.splice(bi,1)[0];if(br)p.reverse();out=out.concat(out.length?p:p);cur=out[out.length-1]}return out};
+[63,86].forEach(t=>{const L=S.filter(s=>s.t==t);let prev=null;L.forEach((s,k)=>{
+ if(!prev){const nxt=L[1].parts[0][0];let far=null,fd=-1;s.parts.forEach(p=>[p[0],p[p.length-1]].forEach(q=>{const d=hv(q,nxt);if(d>fd){fd=d;far=q}}));prev=far}
+ s.pts=chain(s.parts,prev);s.cum=[0];for(let j=1;j<s.pts.length;j++)s.cum.push(s.cum[j-1]+hv(s.pts[j-1],s.pts[j]));s.len=s.cum[s.cum.length-1];prev=s.pts[s.pts.length-1]})});
+const at=(s,d)=>{const c=s.cum;let lo=0,hi=c.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(c[m]<=d)lo=m;else hi=m}const a=s.pts[lo],b=s.pts[hi],f=c[hi]>c[lo]?(d-c[lo])/(c[hi]-c[lo]):0;return[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f,b[0]-a[0],b[1]-a[1]]};
+
+// Tila
+let year=BASE,g=0.009,mode='k',sel=S.reduce((a,b)=>b.kvl>a.kvl?b:a).i,playing=false,mult=1,tau=0;
+const fac=()=>Math.pow(1+g,year-BASE);
+const kY=s=>s.kvl*fac(), rY=s=>s.ras*fac();
 const SC={k:[[2000,'#9fd3a6','alle 2 000'],[3000,'#f2c94c','2 000–2 999'],[4500,'#f08a3c','3 000–4 499'],[6000,'#d0412f','4 500–5 999'],[1e9,'#7a1424','6 000 tai yli']],
  r:[[200,'#9fd3a6','alle 200'],[300,'#f2c94c','200–299'],[400,'#f08a3c','300–399'],[1e9,'#b8292f','400 tai yli']]};
-let mode='k',sel=S.reduce((a,b)=>b.kvl>a.kvl?b:a).i;
-const val=s=>mode=='k'?s.kvl:s.ras;
+const val=s=>mode=='k'?kY(s):rY(s);
 const col=s=>SC[mode].find(c=>val(s)<c[0])[1];
-const wt=s=>mode=='k'?3+s.kvl/1100:3+s.ras/70;
 
+// Kartta
 const map=L.map('map',{scrollWheelZoom:false,zoomSnap:.25});
-const tl=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'© OpenStreetMap'}).addTo(map);
-let tErr=0;tl.on('tileerror',()=>{if(++tErr==3)document.getElementById('tilenote').hidden=false});
-const layers=S.map(s=>{
- const casing=L.polyline(s.geo,{color:'#111',weight:wt(s)+3,opacity:.55,interactive:false}).addTo(map);
- const line=L.polyline(s.geo,{color:col(s),weight:wt(s),opacity:1,lineCap:'round'}).addTo(map);
- const hit=L.polyline(s.geo,{color:'#000',weight:20,opacity:0}).addTo(map);
- hit.bindTooltip(()=>`kt ${s.t}: ${mode=='k'?'KVL '+fmt(s.kvl):'raskas '+fmt(s.ras)} ajon./vrk`,{sticky:true});
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'© OpenStreetMap'}).addTo(map);
+const lines=S.map(s=>{
+ const casing=L.polyline(s.pts,{color:'#111',weight:9,opacity:.5,interactive:false}).addTo(map);
+ const line=L.polyline(s.pts,{color:col(s),weight:6,opacity:.75,lineCap:'butt'}).addTo(map);
+ const hit=L.polyline(s.pts,{color:'#000',weight:22,opacity:0}).addTo(map);
+ hit.bindTooltip(()=>`kt ${s.t}: KVL ${fmt(kY(s))}, raskas ${fmt(rY(s))} (${year})`,{sticky:true});
  hit.on('click',()=>select(s.i,false));
  return{casing,line};
 });
-const all=L.featureGroup(layers.map(l=>l.line));
-map.fitBounds(all.getBounds(),{paddingTopLeft:[20,30],paddingBottomRight:[80,20]});
+map.fitBounds(L.featureGroup(lines.map(l=>l.line)).getBounds(),{paddingTopLeft:[20,60],paddingBottomRight:[80,20]});
 const towns=[['Kauhava',63.101,23.064,1],['Evijärvi',63.366,23.476],['Kaustinen',63.548,23.697],['Toholampi',63.773,24.250],['Sievi',63.907,24.516],['Ylivieska',64.072,24.535,1],['Oulainen',64.266,24.822],['Vihanti',64.487,24.993],['Ruukki',64.665,25.100],['Liminka',64.809,25.415,1]];
-towns.forEach(([n,a,o,m])=>L.marker([a,o],{icon:L.divIcon({className:'',html:`<span class="lbl${m?' main':''}">${n}</span>`,iconAnchor:[-8,8]}),interactive:false,keyboard:false}).addTo(map));
-towns.forEach(([n,a,o,m])=>L.circleMarker([a,o],{radius:m?5:3.5,color:'#111',weight:1.5,fillColor:'#fff',fillOpacity:1,interactive:false}).addTo(map));
+map.createPane('lbl').style.zIndex=660;
+towns.forEach(([n,a,o,m])=>{L.circleMarker([a,o],{pane:'lbl',radius:m?5:3.5,color:'#111',weight:1.5,fillColor:'#fff',fillOpacity:1,interactive:false}).addTo(map);
+ L.marker([a,o],{pane:'lbl',icon:L.divIcon({className:'',html:`<span class="lbl${m?' main':''}">${n}</span>`,iconAnchor:[-8,8]}),interactive:false,keyboard:false}).addTo(map)});
 
-const panel=document.getElementById('panel'),leg=document.getElementById('leg'),tb=document.getElementById('tb');
-function restyle(){S.forEach((s,i)=>{const w=wt(s);layers[i].line.setStyle({color:col(s),weight:s.i==sel?w+2:w});layers[i].casing.setStyle({weight:(s.i==sel?w+2:w)+3,color:s.i==sel?'#ffd200':'#111',opacity:s.i==sel?1:.55})});
- leg.innerHTML=SC[mode].map(c=>`<span><i style="background:${c[1]}"></i>${c[2]}</span>`).join('')+'<span>ajon./vrk, viivan paksuus kertoo määrän</span>'}
-function select(i,fly){sel=i;const s=S[i];restyle();
- panel.innerHTML=`<span class="road">kt ${s.t}</span><div style="color:var(--mut);font-size:15px">Tieosoite ${addr(s)}</div>
- <div class="big">${fmt(mode=='k'?s.kvl:s.ras)}</div><div style="color:var(--mut)">${mode=='k'?'ajoneuvoa vuorokaudessa (KVL)':'raskasta ajoneuvoa vuorokaudessa'}</div>
- <dl><dt>KVL</dt><dd>${fmt(s.kvl)} ajon./vrk</dd><dt>Raskas</dt><dd>${fmt(s.ras)} (${(s.ras/s.kvl*100).toLocaleString('fi-FI',{maximumFractionDigits:1})} %)</dd><dt>Yhdistelmät</dt><dd>${fmt(s.yhd)}</dd><dt>Kesä (KKVL)</dt><dd>${fmt(s.kkvl)}</dd><dt>Laskentavuosi</dt><dd>${s.v}</dd></dl>
- <p class="note">Valitse tieosa kartalta tai taulukosta. Lähde: Väyläviraston avoin data.</p>`;
- [...tb.rows].forEach(r=>r.classList.toggle('sel',+r.dataset.i==i));
- if(fly)map.fitBounds(L.featureGroup([layers[i].line]).getBounds(),{maxZoom:11,padding:[40,40]});
+// Autot
+const cv=document.getElementById('cars'),ctx=cv.getContext('2d'),mapEl=document.getElementById('map');
+let dpr=1;
+const size=()=>{const r=mapEl.getBoundingClientRect();dpr=devicePixelRatio||1;cv.width=r.width*dpr;cv.height=r.height*dpr;cv.style.width=r.width+'px';cv.style.height=r.height+'px'};
+const ro=new ResizeObserver(()=>{size();map.invalidateSize()});ro.observe(mapEl);size();
+const hash=(a,b,c)=>{let h=(a*73856093)^(b*19349663)^(c*83492791);h=(h^(h>>>13))*1274126177;return((h^(h>>>16))>>>0)/4294967296};
+const nOf=s=>kY(s)*s.len/1000/(24*80);
+function draw(){
+ ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,cv.width,cv.height);
+ const b=map.getBounds().pad(.05);
+ for(const s of S){
+  const n=nOf(s),share=s.ras/s.kvl;
+  for(const dir of [1,-1]){
+   const nd=Math.floor(n/2+hash(s.i,dir,7)*0.999);
+   for(let k=0;k<nd;k++){
+    let f=(k/nd+hash(s.i,k,dir)*.5/nd+dir*tau*V/s.len)%1;if(f<0)f+=1;
+    const p=at(s,f*s.len);if(!b.contains([p[0],p[1]]))continue;
+    const c=map.latLngToContainerPoint([p[0],p[1]]),c2=map.latLngToContainerPoint([p[0]+p[2]*.01,p[1]+p[3]*.01]);
+    let dx=c2.x-c.x,dy=c2.y-c.y;const L2=Math.hypot(dx,dy)||1;dx/=L2;dy/=L2;
+    const x=c.x-dy*3.2*dir,y=c.y+dx*3.2*dir,truck=hash(s.i,k,dir*3)<share;
+    ctx.beginPath();ctx.arc(x,y,truck?3.3:2.3,0,6.283);ctx.fillStyle=truck?'#ff7a00':'#fff';ctx.fill();ctx.lineWidth=1;ctx.strokeStyle='#111';ctx.stroke();
+   }
+  }
+ }
 }
-tb.innerHTML=S.map(s=>`<tr data-i="${s.i}" tabindex="0"><td>kt ${s.t}</td><td>${addr(s)}</td><td class="n">${fmt(s.kvl)}</td><td class="n">${fmt(s.ras)}</td><td class="n">${fmt(s.yhd)}</td><td class="n">${fmt(s.kkvl)}</td><td class="n">${s.v}</td></tr>`).join('');
-tb.addEventListener('click',e=>{const r=e.target.closest('tr');if(r){select(+r.dataset.i,true);document.getElementById('map').scrollIntoView({behavior:'smooth',block:'center'})}});
+
+// Paneeli
+const $=id=>document.getElementById(id);
+const tb=$('tb'),leg=$('leg');
+let lastClass='';
+function restyle(){
+ const key=mode+S.map(col).join()+sel;if(key==lastClass)return;lastClass=key;
+ S.forEach((s,i)=>{lines[i].line.setStyle({color:col(s),weight:s.i==sel?9:6,opacity:s.i==sel?1:.75});lines[i].casing.setStyle({color:s.i==sel?'#ffd200':'#111',weight:s.i==sel?13:9,opacity:s.i==sel?1:.5})});
+ leg.innerHTML=SC[mode].map(c=>`<span><i style="background:${c[1]}"></i>${c[2]}</span>`).join('')+`<span>${mode=='k'?'KVL':'raskas'} ajon./vrk</span><span><i class="dot" style="background:#fff"></i>henkilöauto</span><span><i class="dot" style="background:#ff7a00"></i>raskas ajoneuvo</span>`;
+}
+function stats(){
+ let veh=0,km=0,tr=0,mx=0;S.forEach(s=>{veh+=nOf(s);km+=kY(s)*s.len/1000;tr+=rY(s)*s.len/1000;mx=Math.max(mx,kY(s))});
+ $('sVeh').textContent=fmt(veh);$('sKm').textContent=fmt(km/1000)+' t.';$('sTr').textContent=fmt(tr/1000)+' t.';$('sMax').textContent=fmt(mx);
+ const s=S[sel];
+ $('sel').innerHTML=`<div><span class="road">kt ${s.t}</span><span class="note">Tieosoite ${s.t}/${s.ao}/${s.ae}–${s.lo}/${s.le}, ${pct(s.len/1000)} km</span></div>
+ <div class="big">${fmt(kY(s))}</div><div class="note">ajoneuvoa vuorokaudessa vuonna ${year}${year>BASE?` (nyt ${fmt(s.kvl)})`:''}</div>
+ <dl><dt>Raskas</dt><dd>${fmt(rY(s))} (${pct(s.ras/s.kvl*100)} %)</dd><dt>Yhdistelmät</dt><dd>${fmt(s.yhd*fac())}</dd><dt>Kesä (KKVL)</dt><dd>${fmt(s.kkvl*fac())}</dd><dt>Laskettu</dt><dd>${s.v}</dd></dl>`;
+ [...tb.rows].forEach(r=>r.classList.toggle('on',+r.dataset.i==sel));
+}
+function select(i,fly){sel=i;restyle();stats();if(fly)map.fitBounds(lines[i].line.getBounds(),{maxZoom:11,padding:[40,40]})}
+function setYear(y){const yi=Math.round(y);year=y;$('badge').textContent=yi;$('yv').textContent=yi;const yr=$('year');yr.value=yi;yr.setAttribute('aria-valuetext',yi);restyle();stats()}
+
+tb.innerHTML=S.map(s=>`<tr data-i="${s.i}" tabindex="0"><td>kt ${s.t}</td><td>${s.t}/${s.ao}/${s.ae}–${s.lo}/${s.le}</td><td class="n">${fmt(s.kvl)}</td><td class="n">${fmt(s.ras)}</td><td class="n">${fmt(s.yhd)}</td><td class="n">${fmt(s.kkvl)}</td><td class="n">${s.v}</td></tr>`).join('');
+tb.addEventListener('click',e=>{const r=e.target.closest('tr');if(r){select(+r.dataset.i,true);mapEl.scrollIntoView({behavior:RM?'auto':'smooth',block:'center'})}});
 tb.addEventListener('keydown',e=>{const r=e.target.closest('tr');if(r&&(e.key=='Enter'||e.key==' ')){e.preventDefault();select(+r.dataset.i,true)}});
-const bK=document.getElementById('bK'),bR=document.getElementById('bR');
-const setMode=m=>{mode=m;bK.setAttribute('aria-pressed',m=='k');bR.setAttribute('aria-pressed',m=='r');select(sel,false)};
-bK.onclick=()=>setMode('k');bR.onclick=()=>setMode('r');
-select(sel,false);
+$('year').addEventListener('input',e=>{setYear(+e.target.value)});
+$('growth').addEventListener('input',e=>{g=e.target.value/100;const t=pct(+e.target.value)+' % / v';$('gv').textContent=t;e.target.setAttribute('aria-valuetext',t.replace('%','prosenttia'));lastClass='';restyle();stats()});
+$('speed').addEventListener('change',e=>mult=+e.target.value);
+const setPlay=p=>{playing=p;$('play').textContent=p?'❚❚ Tauko':'▶ Toista';$('play').setAttribute('aria-pressed',p)};
+$('play').onclick=()=>{if(!playing&&Math.round(year)>=2045)setYear(BASE);setPlay(!playing)};
+$('reset').onclick=()=>{setPlay(false);setYear(BASE)};
+const setMode=m=>{mode=m;$('bK').setAttribute('aria-pressed',m=='k');$('bR').setAttribute('aria-pressed',m=='r');restyle()};
+$('bK').onclick=()=>setMode('k');$('bR').onclick=()=>setMode('r');
+
+let last=performance.now();
+function loop(now){const dt=Math.min(.1,(now-last)/1000);last=now;
+ if(!RM)tau+=dt*SIM*mult;
+ if(playing){const ny=Math.min(2045,year+dt*YPS*mult);if(Math.round(ny)!=Math.round(year))setYear(ny);else year=ny;if(ny>=2045){setYear(2045);setPlay(false)}}
+ draw();requestAnimationFrame(loop)}
+setYear(BASE);requestAnimationFrame(loop);
 }
 </script>
 </body>
